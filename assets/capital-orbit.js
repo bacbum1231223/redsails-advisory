@@ -456,11 +456,17 @@ class RedSailsOrbit extends HTMLElement{
   }
   on($('[data-tool=save]'),'click',saveImage);
   on(document,'visibilitychange',()=>{last=0;if(!document.hidden)queue()});
-  const ro=new ResizeObserver(()=>size());
+  // WebKit can deliver another observer entry as the canvas changes height.
+  // Only recompute on a width change, outside the resize delivery cycle.
+  let resizeFrame=0;
+  const ro=new ResizeObserver(()=>{
+    if(resizeFrame||box.clientWidth===widthSeen)return;
+    resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;size()});
+  });
   ro.observe(box);play(playing);size();on(document,'redsails:orbit-restored',update);
   const io=new IntersectionObserver(([entry])=>{live=entry.isIntersecting;host.stats.active=live;document.body.classList.toggle('capital-orbit-visible',live);document.dispatchEvent(new Event('redsails:scene-restored'));if(live){last=0;queue()}});
   io.observe(this);
-  this.dispose=()=>{live=false;host.stats.active=false;document.body.classList.remove('capital-orbit-visible');ro.disconnect();io.disconnect();cancelAnimationFrame(raf);cleanups.forEach(off=>off())}
+  this.dispose=()=>{live=false;host.stats.active=false;document.body.classList.remove('capital-orbit-visible');ro.disconnect();io.disconnect();if(resizeFrame)cancelAnimationFrame(resizeFrame);cancelAnimationFrame(raf);cleanups.forEach(off=>off())}
  }
  disconnectedCallback(){this.dispose?.();this.dispose=null}
 }
