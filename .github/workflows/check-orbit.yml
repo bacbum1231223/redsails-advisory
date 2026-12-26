@@ -28,7 +28,7 @@ jobs:
             let phase='loading';
             page.on('pageerror', e => {console.error('PAGE ERROR',label,phase,e.message);errors.push(e.message)});
             page.setDefaultTimeout(12000);
-            const response = await page.goto(base + '?lang=vi&view=client-3d-24', {waitUntil:'domcontentloaded'});
+            const response = await page.goto(base, {waitUntil:'domcontentloaded'});
             assert.equal(response.status(), 200);
             const hero = page.locator('#top redsails-orbit');
             const service = hero.locator('[data-orbit-service]');
@@ -38,19 +38,37 @@ jobs:
             phase='initial layout';
             const act = locator => opts.hasTouch ? locator.tap() : locator.click();
             const save = suffix => hero.screenshot({path:'results/'+label+'-'+suffix+'.png',timeout:12000});
-            await hero.scrollIntoViewIfNeeded();
+          
             await page.waitForFunction(()=>document.querySelector('redsails-orbit')?.stats?.frames>1);
             assert.equal(await service.count(), 5);
             assert.equal(await page.locator('#top .orbit-stage').count(), 0);
             assert.equal(await hero.locator('canvas').count(), 2);
+            await page.evaluate(()=>document.fonts.ready);
+            const topEdge = await hero.boundingBox();
+            const header = await page.locator('.header').boundingBox();
+            console.log('LAYOUT',label,JSON.stringify({topEdge,header}));
+            assert.ok(topEdge.y>=header.y+header.height-1);
+            await page.screenshot({path:'results/'+label+'-homepage.png'});
+            const photo = await page.screenshot({type:'jpeg',quality:80,scale:'css'});
+            const buf = photo.toString('base64');
+            for(let n=0;n<buf.length;n+=4000)console.log('VISIBLE-'+label+'-'+n+' '+buf.slice(n,n+4000));
             await act(control('pause'));
             assert.equal(await control('pause').getAttribute('aria-pressed'),'true');
             await save('vi');
-            const photo = await hero.screenshot({type:'jpeg',quality:80,scale:'css'});
-            const buf = photo.toString('base64');
-            for(let n=0;n<buf.length;n+=4000)console.log('VISIBLE-'+label+'-'+n+' '+buf.slice(n,n+4000));
             phase='rotate with keyboard';
             const surface=hero.locator('canvas[role=img]');
+            if(!opts.hasTouch) {
+             phase='pointer drag';
+             const rect=await surface.boundingBox();
+             const x=rect.x+rect.width/2, y=rect.y+rect.height/2;
+             const old=await surface.evaluate(c=>c.toDataURL());
+             await page.mouse.move(x,y);
+             await page.mouse.down();
+             await page.mouse.move(x+80,y+34,{steps:6});
+             await page.mouse.up();
+             await page.waitForFunction(prior=>document.querySelector('redsails-orbit').shadowRoot.querySelector('canvas').toDataURL()!==prior,old);
+             console.log('Drag rotation passed');
+            }
             await surface.press('ArrowRight');
             await surface.press('Home');
             for (const lang of ['vi','en']) {
@@ -95,6 +113,12 @@ jobs:
               console.log('Resize',width,'overflow',over);
               assert.ok(over<=1);
              }
+            }
+            if(label==='desktop'){
+             phase='reduced motion';
+             await page.emulateMedia({reducedMotion:'reduce'});
+             await page.waitForFunction(()=>document.querySelector('redsails-orbit').stats.paused===true);
+             console.log('Reduced motion passed');
             }
             console.log(label, 'errors',JSON.stringify(errors));
             assert.equal(errors.length,0);
